@@ -1,49 +1,13 @@
-import smtplib
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
+import json
 
-# 1. Replaces: EXEC spQueryToHtmlTable @query = N'SELECT * FROM dbo.RPT_Claims_Aging_Days_Out_ALL_LOB_CHECK'
-df = spark.sql(
-    "SELECT * FROM your_catalog.your_schema.RPT_Claims_Aging_Days_Out_ALL_LOB_CHECK"
-)
-html_table = df.toPandas().to_html(index=False, border=1)
+df = spark.sql("""
+    SELECT RecordCount, CAST(importdate AS STRING) AS importdate
+    FROM your_catalog.your_schema.RPT_Claims_Aging_Days_Out_ALL_LOB_CHECK
+    LIMIT 1
+""")
 
-# Add styling to match the clean table layout
-html_body = f"""
-<html>
-  <head>
-    <style>
-      table {{ border-collapse: collapse; font-family: Calibri, sans-serif; font-size: 14px; }}
-      th, td {{ border: 1px solid #d3d3d3; padding: 6px 12px; text-align: left; }}
-      th {{ background-color: #f2f2f2; }}
-    </style>
-  </head>
-  <body>
-    {html_table}
-  </body>
-</html>
-"""
+row = df.first()
+result = {"RecordCount": str(row["RecordCount"]), "importdate": row["importdate"]}
 
-# 2. Replaces: EXEC msdb.dbo.sp_send_dbmail parameters
-sender_email = (
-    "FalconDataTeam@uhc.com"  # From your FalconSSISNotifications profile
-)
-recipients = ["FalconCSP_dl@ds.uhc.com"]
-subject = "Claims_Aging_Days_Out_ALL_LOB updated"
-
-msg = MIMEMultipart("alternative")
-msg["Subject"] = subject
-msg["From"] = sender_email
-msg["To"] = ", ".join(recipients)
-msg.attach(MIMEText(html_body, "html"))
-
-# 3. Replaces: @profile_name = 'FalconSSISNotifications'
-# Ask your infra/SQL DBA team for the SMTP host & port behind that profile
-smtp_server = "your-internal-smtp-host"
-smtp_port = 25  # Usually 25 for internal unauthenticated relays, or 587 for TLS
-
-with smtplib.SMTP(smtp_server, smtp_port) as server:
-  # Uncomment if authentication is required:
-  # server.starttls()
-  # server.login(sender_email, dbutils.secrets.get("email_scope", "email_password"))
-  server.sendmail(sender_email, recipients, msg.as_string())
+# Exit and pass the JSON back to ADF
+dbutils.notebook.exit(json.dumps(result))
